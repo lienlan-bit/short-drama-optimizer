@@ -1,0 +1,1262 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>海外短剧工作台（投手版）- 脱敏数据分析与素材复刻</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- SheetJS 用于本地极速解析 Excel / CSV -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <style>
+    body {
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      background-color: #f4f6f9;
+      color: #1f2937;
+    }
+    .card {
+      background: #ffffff;
+      border: 1px solid #e5e7eb;
+      border-radius: 14px;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 500;
+      color: #4b5563;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .nav-item:hover { background: #f3f4f6; color: #111827; }
+    .nav-item.active {
+      background: #ecfdf5;
+      color: #047857;
+      font-weight: 600;
+    }
+    .badge-rate-high { background: #d1fae5; color: #065f46; }
+    .badge-rate-mid  { background: #fef3c7; color: #92400e; }
+    .badge-rate-low  { background: #f3f4f6; color: #374151; }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    /* 花费档位胶囊 */
+    .tier-badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .tier-s { background: #fef3c7; color: #92400e; border: 1px solid #fde68a; }
+    .tier-a { background: #d1fae5; color: #065f46; border: 1px solid #a7f3d0; }
+    .tier-b { background: #e0f2fe; color: #075985; border: 1px solid #bae6fd; }
+    .tier-c { background: #f3f4f6; color: #374151; border: 1px solid #e5e7eb; }
+    /* 多选下拉组件 */
+    .ms-wrap { position: relative; display: inline-block; }
+    .ms-trigger {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      border: 1px solid #d1d5db;
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 14px;
+      background: #fff;
+      color: #1f2937;
+      cursor: pointer;
+      min-width: 130px;
+      max-width: 240px;
+      transition: border-color 0.15s ease;
+    }
+    .ms-trigger:hover { border-color: #9ca3af; }
+    .ms-trigger.active { border-color: #059669; box-shadow: 0 0 0 2px rgba(5, 150, 105, 0.12); }
+    .ms-panel {
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 0;
+      z-index: 40;
+      width: 260px;
+      background: #fff;
+      border: 1px solid #e5e7eb;
+      border-radius: 12px;
+      box-shadow: 0 10px 25px rgba(15, 23, 42, 0.12);
+      padding: 8px;
+    }
+    .ms-panel.hidden { display: none; }
+    .ms-search {
+      width: 100%;
+      border: 1px solid #d1d5db;
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 12px;
+      outline: none;
+      margin-bottom: 6px;
+    }
+    .ms-search:focus { border-color: #059669; }
+    .ms-list { max-height: 220px; overflow-y: auto; }
+    .ms-option {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      font-size: 13px;
+      color: #374151;
+      cursor: pointer;
+    }
+    .ms-option:hover { background: #f3f4f6; }
+    .ms-option input[type="checkbox"] { accent-color: #047857; width: 14px; height: 14px; cursor: pointer; }
+    /* 可拖拽调整列宽的表格样式 */
+    .resizable-table { table-layout: fixed; width: 100%; border-collapse: collapse; }
+    .resizable-table th { position: relative; user-select: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .resizable-table td { overflow: hidden; text-overflow: ellipsis; }
+    .col-resizer {
+      position: absolute;
+      top: 0;
+      right: 0;
+      width: 6px;
+      height: 100%;
+      cursor: col-resize;
+      z-index: 10;
+      background: transparent;
+      transition: background-color 0.15s ease;
+    }
+    .col-resizer:hover, .col-resizer.resizing {
+      background: rgba(5, 150, 105, 0.35);
+      border-right: 2px solid #047857;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col lg:flex-row">
+
+  <!-- 左侧导航栏 -->
+  <aside class="w-full lg:w-64 bg-white border-b lg:border-b-0 lg:border-r border-gray-200 flex flex-col shrink-0">
+    <div class="px-5 py-5 border-b border-gray-100 flex items-center gap-3">
+      <div class="w-9 h-9 rounded-xl bg-emerald-700 text-white flex items-center justify-center shadow-sm">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z" />
+        </svg>
+      </div>
+      <div>
+        <div class="font-bold text-gray-900 text-base leading-tight">海外短剧工作台</div>
+        <div class="text-xs text-emerald-700 font-medium mt-0.5">投手专用 · 脱敏数据版</div>
+      </div>
+    </div>
+
+    <div class="p-3 flex lg:flex-col gap-1 overflow-x-auto">
+      <div class="hidden lg:flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-emerald-700">
+        <span class="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>分析模块
+      </div>
+      <button class="nav-item active whitespace-nowrap" data-tab="materials">
+        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6A2.25 2.25 0 016 3.75h2.25A2.25 2.25 0 0110.5 6v2.25a2.25 2.25 0 01-2.25 2.25H6a2.25 2.25 0 01-2.25-2.25V6zM3.75 15.75A2.25 2.25 0 016 13.5h2.25a2.25 2.25 0 012.25 2.25V18a2.25 2.25 0 01-2.25 2.25H6A2.25 2.25 0 013.75 18v-2.25zM13.5 6a2.25 2.25 0 012.25-2.25H18A2.25 2.25 0 0120.25 6v2.25A2.25 2.25 0 0118 10.5h-2.25a2.25 2.25 0 01-2.25-2.25V6zM13.5 15.75a2.25 2.25 0 012.25-2.25H18a2.25 2.25 0 012.25 2.25V18A2.25 2.25 0 0118 20.25h-2.25A2.25 2.25 0 0113.5 18v-2.25z" />
+        </svg>
+        <span>语种 × 素材明细</span>
+      </button>
+      <button class="nav-item whitespace-nowrap" data-tab="lifecycle">
+        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25H12" />
+        </svg>
+        <span>剧集生命周期</span>
+      </button>
+      <button class="nav-item whitespace-nowrap" data-tab="new-analysis">
+        <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z" />
+        </svg>
+        <span>新素材与类型成效</span>
+      </button>
+    </div>
+
+    <div class="hidden lg:block mt-auto p-4 border-t border-gray-100 text-xs text-gray-400 leading-relaxed">
+      适配已脱敏底表（花费档位）<br />
+      纯本地离线运行 · 数据不上传
+    </div>
+  </aside>
+
+  <!-- 右侧主内容区 -->
+  <div class="flex-1 flex flex-col min-w-0">
+
+    <!-- 顶部栏 -->
+    <header class="bg-white border-b border-gray-200 px-6 py-4 flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <h1 id="page-title" class="text-xl font-bold text-gray-900">语种 × 素材明细</h1>
+        <p id="data-summary" class="text-xs text-gray-500 mt-0.5">当前加载脱敏示例数据 · 共 20 条记录</p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2.5">
+        <!-- 数据识别状态徽章 -->
+        <div id="status-badge" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+          <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+          <span>当前为脱敏示例数据（请上传底表）</span>
+        </div>
+
+        <!-- 上传已脱敏底表按钮 -->
+        <input type="file" id="file-input" accept=".xlsx,.xls,.csv" class="hidden" />
+        <button id="upload-btn" class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-medium shadow-sm transition-colors cursor-pointer">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
+          </svg>
+          <span>上传脱敏底表 Excel / CSV</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 数据识别详情警示条 -->
+    <div id="rec-banner" class="hidden mx-6 mt-4 rounded-xl border border-emerald-200 bg-emerald-50/80 text-emerald-950 p-4 shadow-sm">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div class="space-y-2 flex-1 min-w-[260px]">
+          <div class="flex items-center gap-2">
+            <span class="inline-flex items-center justify-center w-5 h-5 rounded-full text-xs font-bold bg-emerald-600 text-white">✓</span>
+            <span id="rec-title" class="text-sm font-bold">已成功识别脱敏底表</span>
+            <span id="rec-meta" class="text-xs text-gray-500"></span>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span class="font-medium text-gray-600">已识别字段：</span>
+            <div id="rec-matched-tags" class="flex flex-wrap gap-1"></div>
+          </div>
+          <div id="rec-missing-wrap" class="hidden flex-wrap items-center gap-1.5 text-[11px]">
+            <span class="font-medium text-red-700">未识别/缺失字段：</span>
+            <div id="rec-missing-tags" class="flex flex-wrap gap-1"></div>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button id="open-unrec-btn" class="hidden px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border border-red-300 text-red-700 hover:bg-red-50 transition-colors cursor-pointer">
+            查看异常行（<span id="unrec-count">0</span> 行）
+          </button>
+          <button id="close-rec-banner" class="p-1.5 rounded-lg hover:bg-black/5 text-gray-500 cursor-pointer" title="关闭">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 异常行明细弹窗 -->
+    <div id="unrec-modal" class="hidden fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+      <div class="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-4xl max-h-[80vh] flex flex-col overflow-hidden">
+        <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
+          <div>
+            <h3 class="text-base font-bold text-gray-900">异常 / 缺失字段数据行明细</h3>
+            <p class="text-xs text-gray-500 mt-0.5">最多展示前 200 行存在缺失语种、上传日期或素材名的记录</p>
+          </div>
+          <button id="close-unrec-modal" class="p-1.5 rounded-lg hover:bg-gray-100 text-gray-500 cursor-pointer">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+        <div class="overflow-auto flex-1">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-gray-50 text-gray-600 sticky top-0 border-b border-gray-200">
+              <tr>
+                <th class="px-4 py-2.5 font-semibold">原表行号</th>
+                <th class="px-4 py-2.5 font-semibold">剧目</th>
+                <th class="px-4 py-2.5 font-semibold">素材名称</th>
+                <th class="px-4 py-2.5 font-semibold">语种</th>
+                <th class="px-4 py-2.5 font-semibold">上传日期</th>
+                <th class="px-4 py-2.5 font-semibold text-red-600">异常原因</th>
+              </tr>
+            </thead>
+            <tbody id="unrec-tbody" class="divide-y divide-gray-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- 主内容视图容器 -->
+    <main class="flex-1 p-6 space-y-5 overflow-x-hidden">
+
+      <!-- 模块 1：语种 × 素材明细 -->
+      <section id="tab-materials" class="space-y-4">
+        <div class="card p-4 space-y-3">
+          <div class="flex flex-wrap items-center gap-3">
+            <div class="flex items-center gap-2 text-sm">
+              <span class="text-gray-500 whitespace-nowrap">上传日期</span>
+              <input type="date" id="mat-date-start" class="border border-gray-300 rounded-lg px-2.5 py-1.5 text-sm" />
+              <span class="text-gray-400">至</span>
+              <input type="date" id="mat-date-end" class="border border-gray-300 rounded-lg px-2.5 py-1.5 text-sm" />
+            </div>
+            <div id="ms-mat-drama" class="ms-wrap"></div>
+            <div id="ms-mat-lang" class="ms-wrap"></div>
+            <div id="ms-mat-ver" class="ms-wrap"></div>
+            <div id="ms-mat-type" class="ms-wrap"></div>
+            <div id="ms-mat-tier" class="ms-wrap"></div>
+            <div class="flex items-center gap-1.5 text-sm">
+              <span class="text-gray-500 whitespace-nowrap">达标率(%)</span>
+              <input type="number" id="mat-rate-min" placeholder="最低" class="border border-gray-300 rounded-lg px-2.5 py-1.5 text-sm w-20" />
+              <span class="text-gray-400">-</span>
+              <input type="number" id="mat-rate-max" placeholder="最高" class="border border-gray-300 rounded-lg px-2.5 py-1.5 text-sm w-20" />
+            </div>
+            <input type="text" id="mat-search" placeholder="搜索剧名 / 素材名 / ID..." class="border border-gray-300 rounded-lg px-3 py-1.5 text-sm flex-1 min-w-[200px]" />
+            <button id="mat-reset" class="px-3.5 py-1.5 rounded-lg border border-gray-300 text-sm text-gray-600 hover:bg-gray-50 cursor-pointer">重置</button>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-gray-500">
+            <div id="mat-count-info">共 0 条记录</div>
+            <button id="copy-mat-names" class="px-3 py-1 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 font-medium cursor-pointer">
+              复制当前页素材名（用于复刻）
+            </button>
+          </div>
+        </div>
+
+        <div class="card overflow-hidden">
+          <div class="overflow-x-auto">
+            <table id="table-materials" class="w-full text-left text-sm resizable-table">
+              <thead class="bg-gray-50/90 text-gray-600 text-xs border-b border-gray-200">
+                <tr>
+                  <th class="px-4 py-3 font-semibold" style="width: 220px;">剧目</th>
+                  <th class="px-3 py-3 font-semibold" style="width: 85px;">语种</th>
+                  <th class="px-3 py-3 font-semibold" style="width: 75px;">版本</th>
+                  <th class="px-3 py-3 font-semibold" style="width: 95px;">素材 ID</th>
+                  <th class="px-4 py-3 font-semibold" style="width: 320px;">素材名称（点击复制）</th>
+                  <th class="px-3 py-3 font-semibold" style="width: 105px;">上传日期</th>
+                  <th class="px-3 py-3 font-semibold" style="width: 130px;">视频类型</th>
+                  <th class="px-4 py-3 font-semibold text-right" style="width: 105px;">花费档位</th>
+                  <th class="px-4 py-3 font-semibold text-right" style="width: 95px;">达标率</th>
+                  <th class="px-4 py-3 font-semibold text-right" style="width: 85px;">付费率</th>
+                </tr>
+              </thead>
+              <tbody id="mat-tbody" class="divide-y divide-gray-100"></tbody>
+            </table>
+          </div>
+          <div class="px-4 py-3 bg-gray-50/70 border-t border-gray-100 flex items-center justify-between text-xs text-gray-600">
+            <span id="mat-page-info">第 1 / 1 页</span>
+            <div class="flex items-center gap-2">
+              <button id="mat-prev-page" class="px-3 py-1 rounded-md border border-gray-300 bg-white hover:bg-gray-50 disabled:opacity-40 cursor-pointer">上一页</button>
+              <button id="mat-next-page" class="px-3 py-1 rounded-md border border-gray-300 bg-white hover:bg-gray-50 disabled:opacity-40 cursor-pointer">下一页</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 模块 2：剧集生命周期（两级展开，基于脱敏档位统计素材数与均值） -->
+      <section id="tab-lifecycle" class="hidden space-y-4">
+        <div class="card p-4 space-y-3">
+          <div class="flex flex-wrap items-center gap-3">
+            <input type="text" id="lc-search" placeholder="搜索剧名..." class="border border-gray-300 rounded-lg px-3 py-1.5 text-sm flex-1 min-w-[200px]" />
+            <div id="ms-lc-lang" class="ms-wrap"></div>
+            <div id="ms-lc-ver" class="ms-wrap"></div>
+            <button id="lc-expand-all" class="px-3 py-1.5 rounded-lg border border-gray-300 text-xs font-medium text-gray-700 hover:bg-gray-50 cursor-pointer">全部展开</button>
+            <button id="lc-collapse-all" class="px-3 py-1.5 rounded-lg border border-gray-300 text-xs font-medium text-gray-700 hover:bg-gray-50 cursor-pointer">全部收起</button>
+          </div>
+          <div id="lc-summary" class="text-xs text-gray-500"></div>
+        </div>
+
+        <div class="card overflow-hidden">
+          <div class="overflow-x-auto">
+            <table id="table-lifecycle" class="w-full text-left text-sm resizable-table">
+              <thead class="bg-gray-50/90 text-gray-600 text-xs border-b border-gray-200">
+                <tr>
+                  <th class="px-4 py-3 font-semibold" style="width: 420px;">剧集 / 语种</th>
+                  <th class="px-4 py-3 font-semibold text-right" style="width: 110px;">素材数</th>
+                  <th class="px-4 py-3 font-semibold text-right" style="width: 130px;">最高花费档位</th>
+                  <th class="px-4 py-3 font-semibold text-right" style="width: 120px;">平均达标率</th>
+                  <th class="px-4 py-3 font-semibold text-right" style="width: 110px;">素材占比</th>
+                  <th class="px-4 py-3 font-semibold text-right" style="width: 110px;">平均付费率</th>
+                </tr>
+              </thead>
+              <tbody id="lc-tbody" class="divide-y divide-gray-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 模块 3：新素材与类型成效 -->
+      <section id="tab-new-analysis" class="hidden space-y-4">
+        <div class="card p-4 space-y-3">
+          <div class="flex flex-wrap items-center gap-3">
+            <div class="flex items-center gap-1.5 text-sm">
+              <span class="text-gray-500 whitespace-nowrap">上传日期</span>
+              <input type="date" id="new-date-start" class="border border-gray-300 rounded-lg px-2.5 py-1.5 text-sm" />
+              <span class="text-gray-400">至</span>
+              <input type="date" id="new-date-end" class="border border-gray-300 rounded-lg px-2.5 py-1.5 text-sm" />
+            </div>
+            <div class="flex items-center gap-1 bg-gray-100 p-1 rounded-lg text-xs">
+              <button class="new-quick-btn px-2.5 py-1 rounded-md font-medium text-gray-600 hover:text-gray-900 cursor-pointer" data-days="1">近1天</button>
+              <button class="new-quick-btn px-2.5 py-1 rounded-md font-medium text-gray-600 hover:text-gray-900 cursor-pointer" data-days="3">近3天</button>
+              <button class="new-quick-btn px-2.5 py-1 rounded-md font-medium bg-white shadow-sm text-emerald-700 cursor-pointer" data-days="7">近7天</button>
+              <button class="new-quick-btn px-2.5 py-1 rounded-md font-medium text-gray-600 hover:text-gray-900 cursor-pointer" data-days="14">近14天</button>
+              <button class="new-quick-btn px-2.5 py-1 rounded-md font-medium text-gray-600 hover:text-gray-900 cursor-pointer" data-days="0">全部</button>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-3">
+            <div class="flex items-center gap-1.5 text-sm">
+              <span class="text-gray-500 whitespace-nowrap">达标率区间(%)</span>
+              <input type="number" id="new-rate-min" value="80" placeholder="最低" class="border border-gray-300 rounded-lg px-2.5 py-1.5 text-sm w-20" />
+              <span class="text-gray-400">至</span>
+              <input type="number" id="new-rate-max" placeholder="最高" class="border border-gray-300 rounded-lg px-2.5 py-1.5 text-sm w-20" />
+            </div>
+            <div id="ms-new-drama" class="ms-wrap"></div>
+            <div id="ms-new-lang" class="ms-wrap"></div>
+            <div id="ms-new-ver" class="ms-wrap"></div>
+            <div id="ms-new-type" class="ms-wrap"></div>
+            <div id="ms-new-tier" class="ms-wrap"></div>
+            <button id="copy-new-names" class="ml-auto px-3.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 text-xs font-semibold cursor-pointer">
+              复制当前页新素材名
+            </button>
+          </div>
+        </div>
+
+        <!-- 4 个简洁 KPI 卡片 -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="card px-5 py-4">
+            <div class="text-xs text-gray-500">符合条件素材数</div>
+            <div id="kpi-count" class="text-2xl font-bold text-gray-900 mt-1 tabular-nums">0</div>
+          </div>
+          <div class="card px-5 py-4">
+            <div class="text-xs text-gray-500">爆量素材数（$1k+）</div>
+            <div id="kpi-hot" class="text-2xl font-bold text-amber-600 mt-1 tabular-nums">0</div>
+          </div>
+          <div class="card px-5 py-4">
+            <div class="text-xs text-gray-500">平均达标率</div>
+            <div id="kpi-rate" class="text-2xl font-bold text-emerald-700 mt-1 tabular-nums">0.00%</div>
+          </div>
+          <div class="card px-5 py-4">
+            <div class="text-xs text-gray-500">平均付费率</div>
+            <div id="kpi-pay" class="text-2xl font-bold text-gray-900 mt-1 tabular-nums">0.00%</div>
+          </div>
+        </div>
+
+        <div class="card overflow-hidden">
+          <div class="overflow-x-auto">
+            <table id="table-new-analysis" class="w-full text-left text-sm resizable-table">
+              <thead class="bg-gray-50/90 text-gray-600 text-xs border-b border-gray-200">
+                <tr>
+                  <th class="px-3 py-3 font-semibold" style="width: 65px;">标识</th>
+                  <th class="px-4 py-3 font-semibold" style="width: 220px;">剧目</th>
+                  <th class="px-3 py-3 font-semibold" style="width: 85px;">语种</th>
+                  <th class="px-3 py-3 font-semibold" style="width: 75px;">版本</th>
+                  <th class="px-4 py-3 font-semibold" style="width: 320px;">素材名称（点击复制）</th>
+                  <th class="px-3 py-3 font-semibold" style="width: 105px;">上传日期</th>
+                  <th class="px-3 py-3 font-semibold" style="width: 130px;">视频类型</th>
+                  <th class="px-4 py-3 font-semibold text-right" style="width: 105px;">花费档位</th>
+                  <th class="px-4 py-3 font-semibold text-right" style="width: 95px;">达标率</th>
+                  <th class="px-4 py-3 font-semibold text-right" style="width: 85px;">付费率</th>
+                </tr>
+              </thead>
+              <tbody id="new-tbody" class="divide-y divide-gray-100"></tbody>
+            </table>
+          </div>
+          <div class="px-4 py-3 bg-gray-50/70 border-t border-gray-100 flex items-center justify-between text-xs text-gray-600">
+            <span id="new-page-info">第 1 / 1 页</span>
+            <div class="flex items-center gap-2">
+              <button id="new-prev-page" class="px-3 py-1 rounded-md border border-gray-300 bg-white hover:bg-gray-50 disabled:opacity-40 cursor-pointer">上一页</button>
+              <button id="new-next-page" class="px-3 py-1 rounded-md border border-gray-300 bg-white hover:bg-gray-50 disabled:opacity-40 cursor-pointer">下一页</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- 轻提示 Toast -->
+  <div id="toast" class="hidden fixed bottom-6 right-6 z-50 bg-gray-900 text-white text-xs font-medium px-4 py-2.5 rounded-lg shadow-lg"></div>
+
+  <script>
+    // ================= 1. 花费档位权重与样式映射 =================
+    const TIER_ORDER = ['$20k+', '$5k-$20k', '$1k-$5k', '$200-$1k', '$50-$200', '<$50'];
+    function getTierWeight(tier) {
+      const t = String(tier || '').trim();
+      if (t.includes('20k+')) return 6;
+      if (t.includes('5k-$20k') || t.includes('5k-20k')) return 5;
+      if (t.includes('1k-$5k') || t.includes('1k-5k')) return 4;
+      if (t.includes('200-$1k') || t.includes('200-1k')) return 3;
+      if (t.includes('50-$200') || t.includes('50-200')) return 2;
+      if (t.includes('<$50') || t.includes('<50')) return 1;
+      return 0;
+    }
+    function renderTierBadge(tier) {
+      const w = getTierWeight(tier);
+      const cls = w >= 6 ? 'tier-s' : (w === 5 ? 'tier-a' : (w === 4 ? 'tier-b' : 'tier-c'));
+      return `<span class="tier-badge ${cls}">${escapeHtml(tier || '<$50')}</span>`;
+    }
+
+    // ================= 2. 内置脱敏示例数据 =================
+    const SAMPLE_DATA = [
+      { id: "2662400", name: "BJ-HAF-IHMITPCD-EFSB01-OL-261224-9_16-day1.mp4", drama: "I Hired My Inmate to Play Christmas Daddy", srtLang: "英语", version: "配音", videoType: "精剪-顺剪", uploadDate: "2026-12-25", tier: "$20k+", targetRate: 83.89, payRate: 14.67 },
+      { id: "2677354", name: "SZ-HJL-IHMITPCD-EF01-180s-261225-9_16-UK-day2.mp4", drama: "I Hired My Inmate to Play Christmas Daddy", srtLang: "英语", version: "配音", videoType: "口播", uploadDate: "2026-12-26", tier: "$20k+", targetRate: 101.97, payRate: 17.59 },
+      { id: "2677376", name: "SZ-ZZZ-IHMITPCD-EF03-OL-261225-9_16-K7-day2.mp4", drama: "I Hired My Inmate to Play Christmas Daddy", srtLang: "英语", version: "配音", videoType: "精剪-顺剪", uploadDate: "2026-12-26", tier: "$20k+", targetRate: 92.56, payRate: 19.50 },
+      { id: "2620664", name: "HZ-TQW-RHDBDSBN-EF03-OL-261222-9_16-AI-16组.mp4", drama: "Rogue Hero:Drunk by Day, Savior by Night", srtLang: "日语", version: "字幕", videoType: "AI,三创,定帧", uploadDate: "2026-12-22", tier: "$5k-$20k", targetRate: 84.51, payRate: 5.40 },
+      { id: "2620665", name: "JA-HY-RHDBDSBN-EP02-261224-9_16-AI口播.mp4", drama: "Rogue Hero:Drunk by Day, Savior by Night", srtLang: "日语", version: "配音", videoType: "AI口播", uploadDate: "2026-12-24", tier: "$5k-$20k", targetRate: 108.42, payRate: 9.85 },
+      { id: "2620666", name: "ZH-LM-RHDBDSBN-EP01-261223-9_16-精剪.mp4", drama: "Rogue Hero:Drunk by Day, Savior by Night", srtLang: "繁体中文", version: "字幕", videoType: "精剪-顺剪", uploadDate: "2026-12-23", tier: "$5k-$20k", targetRate: 78.68, payRate: 6.12 },
+      { id: "2620667", name: "ID-AR-RHDBDSBN-EP01-261221-9_16-混剪.mp4", drama: "Rogue Hero:Drunk by Day, Savior by Night", srtLang: "印尼语", version: "字幕", videoType: "混剪", uploadDate: "2026-12-21", tier: "$1k-$5k", targetRate: 81.60, payRate: 4.30 },
+      { id: "2631001", name: "JA-HHM-WUA100YMPRTW-EF01-261227-9_16-AI口播.mp4", drama: "Waking Up After 100 Years: My Pets Rule the World", srtLang: "日语", version: "配音", videoType: "AI口播", uploadDate: "2026-12-27", tier: "$5k-$20k", targetRate: 112.06, payRate: 11.20 },
+      { id: "2631002", name: "JA-HWY-WUA100YMPRTW-EF02-261226-9_16-RG-AI.mp4", drama: "Waking Up After 100 Years: My Pets Rule the World", srtLang: "日语", version: "字幕", videoType: "AI,三创", uploadDate: "2026-12-26", tier: "$1k-$5k", targetRate: 96.40, payRate: 8.75 },
+      { id: "2631003", name: "TH-YAN-WUA100YMPRTW-EP01-261225-9_16-口播.mp4", drama: "Waking Up After 100 Years: My Pets Rule the World", srtLang: "泰语", version: "配音", videoType: "口播", uploadDate: "2026-12-25", tier: "$1k-$5k", targetRate: 88.03, payRate: 7.40 },
+      { id: "2631004", name: "ZH-WYX-WUA100YMPRTW-EP03-261224-9_16-三创.mp4", drama: "Waking Up After 100 Years: My Pets Rule the World", srtLang: "繁体中文", version: "字幕", videoType: "三创", uploadDate: "2026-12-24", tier: "$200-$1k", targetRate: 74.11, payRate: 5.90 },
+      { id: "2631005", name: "ID-LRW-WUA100YMPRTW-EP01-261222-9_16-定帧.mp4", drama: "Waking Up After 100 Years: My Pets Rule the World", srtLang: "印尼语", version: "字幕", videoType: "定帧", uploadDate: "2026-12-22", tier: "$50-$200", targetRate: 62.67, payRate: 3.10 },
+      { id: "2641001", name: "JA-YAN-TDKSMT-EP01-261227-9_16-AI口播-萌宝.mp4", drama: "The Dragon King's Secret Mute Twins", srtLang: "日语", version: "配音", videoType: "AI口播", uploadDate: "2026-12-27", tier: "$5k-$20k", targetRate: 113.78, payRate: 12.15 },
+      { id: "2641002", name: "ZH-PLL-TDKSMT-EP02-261225-9_16-精剪.mp4", drama: "The Dragon King's Secret Mute Twins", srtLang: "繁体中文", version: "配音", videoType: "精剪-顺剪", uploadDate: "2026-12-25", tier: "$1k-$5k", targetRate: 91.08, payRate: 9.20 },
+      { id: "2641003", name: "TH-LC-TDKSMT-EP01-261223-9_16-AI三创.mp4", drama: "The Dragon King's Secret Mute Twins", srtLang: "泰语", version: "字幕", videoType: "AI,三创", uploadDate: "2026-12-23", tier: "$200-$1k", targetRate: 85.84, payRate: 6.45 },
+      { id: "2651001", name: "JA-RB-RBCEO-EP01-261227-9_16-AI口播-重生新娘.mp4", drama: "Reborn as the CEO's Secret Bride", srtLang: "日语", version: "配音", videoType: "AI口播", uploadDate: "2026-12-27", tier: "$1k-$5k", targetRate: 114.56, payRate: 13.40 },
+      { id: "2651002", name: "EN-RB-RBCEO-EP02-261226-9_16-精剪.mp4", drama: "Reborn as the CEO's Secret Bride", srtLang: "英语", version: "配音", videoType: "精剪-顺剪", uploadDate: "2026-12-26", tier: "$1k-$5k", targetRate: 94.20, payRate: 10.10 },
+      { id: "2651003", name: "JA-RB-RBCEO-EP03-261224-9_16-口播测试.mp4", drama: "Reborn as the CEO's Secret Bride", srtLang: "日语", version: "字幕", videoType: "口播", uploadDate: "2026-12-24", tier: "$50-$200", targetRate: 82.10, payRate: 6.20 },
+      { id: "2661001", name: "EN-MT-TMT-EP01-261227-9_16-AI口播-TearOfSea.mp4", drama: "The Mermaid's Tear", srtLang: "英语", version: "配音", videoType: "AI口播", uploadDate: "2026-12-27", tier: "$5k-$20k", targetRate: 113.14, payRate: 11.80 },
+      { id: "2661005", name: "TH-MT-TMT-EP01-261220-9_16-测试.mp4", drama: "The Mermaid's Tear", srtLang: "泰语", version: "字幕", videoType: "口播", uploadDate: "2026-12-20", tier: "<$50", targetRate: 45.20, payRate: 1.80 }
+    ];
+
+    // ================= 3. 全局状态 =================
+    let rawData = [...SAMPLE_DATA];
+    let unrecRows = [];
+    let expandedDramas = new Set();
+    let matPage = 1;
+    let newPage = 1;
+    const PAGE_SIZE = 50;
+
+    // 多选组件
+    const msInstances = {};
+    function createMultiSelect(containerId, placeholder, options, onChange) {
+      const container = document.getElementById(containerId);
+      if (!container) return null;
+      const state = { selected: new Set(), options: options || [], placeholder, onChange, query: '' };
+      container.innerHTML = `
+        <button type="button" class="ms-trigger">
+          <span class="truncate text-left ms-label">${escapeHtml(placeholder)}</span>
+          <svg class="w-4 h-4 text-gray-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+        </button>
+        <div class="ms-panel hidden">
+          <input type="text" class="ms-search" placeholder="输入关键词搜索..." />
+          <div class="flex items-center justify-between px-1 pb-1.5 mb-1 border-b border-gray-100 text-[11px]">
+            <button type="button" class="ms-all text-emerald-700 hover:underline font-medium cursor-pointer">全选</button>
+            <button type="button" class="ms-clear text-gray-500 hover:text-gray-800 cursor-pointer">清空</button>
+          </div>
+          <div class="ms-list"></div>
+        </div>
+      `;
+
+      const trigger = container.querySelector('.ms-trigger');
+      const label = container.querySelector('.ms-label');
+      const panel = container.querySelector('.ms-panel');
+      const searchInput = container.querySelector('.ms-search');
+      const listEl = container.querySelector('.ms-list');
+
+      function updateLabel() {
+        const count = state.selected.size;
+        if (count === 0) {
+          label.textContent = state.placeholder;
+          trigger.classList.remove('active');
+        } else if (count === 1) {
+          label.textContent = [...state.selected][0];
+          trigger.classList.add('active');
+        } else {
+          label.textContent = `${state.placeholder} (${count})`;
+          trigger.classList.add('active');
+        }
+      }
+
+      function renderList() {
+        const q = state.query.trim().toLowerCase();
+        const filtered = q ? state.options.filter(o => o.label.toLowerCase().includes(q) || o.value.toLowerCase().includes(q)) : state.options;
+        if (!filtered.length) {
+          listEl.innerHTML = `<div class="py-4 text-center text-xs text-gray-400">无匹配项</div>`;
+          return;
+        }
+        listEl.innerHTML = filtered.map(o => `
+          <label class="ms-option">
+            <input type="checkbox" value="${escapeHtml(o.value)}" ${state.selected.has(o.value) ? 'checked' : ''} />
+            <span class="truncate" title="${escapeHtml(o.label)}">${escapeHtml(o.label)}</span>
+          </label>
+        `).join('');
+        listEl.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+          cb.addEventListener('change', () => {
+            if (cb.checked) state.selected.add(cb.value);
+            else state.selected.delete(cb.value);
+            updateLabel();
+            state.onChange();
+          });
+        });
+      }
+
+      trigger.addEventListener('click', (e) => {
+        e.stopPropagation();
+        document.querySelectorAll('.ms-panel').forEach(p => { if (p !== panel) p.classList.add('hidden'); });
+        panel.classList.toggle('hidden');
+        if (!panel.classList.contains('hidden')) {
+          renderList();
+          searchInput.focus();
+        }
+      });
+      panel.addEventListener('click', (e) => e.stopPropagation());
+      searchInput.addEventListener('input', () => { state.query = searchInput.value; renderList(); });
+      container.querySelector('.ms-all').addEventListener('click', () => {
+        const q = state.query.trim().toLowerCase();
+        const target = q ? state.options.filter(o => o.label.toLowerCase().includes(q)) : state.options;
+        target.forEach(o => state.selected.add(o.value));
+        renderList(); updateLabel(); state.onChange();
+      });
+      container.querySelector('.ms-clear').addEventListener('click', () => {
+        state.selected.clear();
+        renderList(); updateLabel(); state.onChange();
+      });
+
+      const api = {
+        setOptions(newOpts) {
+          state.options = newOpts;
+          const valid = new Set(newOpts.map(o => o.value));
+          for (const v of state.selected) { if (!valid.has(v)) state.selected.delete(v); }
+          updateLabel(); renderList();
+        },
+        getSelected() { return state.selected; },
+        clear() { state.selected.clear(); state.query = ''; searchInput.value = ''; updateLabel(); renderList(); }
+      };
+      msInstances[containerId] = api;
+      updateLabel();
+      renderList();
+      return api;
+    }
+
+    document.addEventListener('click', () => {
+      document.querySelectorAll('.ms-panel').forEach(p => p.classList.add('hidden'));
+    });
+
+    // ================= 4. 工具函数 =================
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => el.classList.add('hidden'), 2200);
+    }
+
+    function copyText(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast('已复制：' + (text.length > 36 ? text.slice(0, 36) + '...' : text));
+      } catch (e) {
+        showToast('复制失败，请手动复制');
+      }
+      document.body.removeChild(ta);
+    }
+
+    function rateBadgeClass(rate) {
+      if (rate >= 100) return 'badge-rate-high';
+      if (rate >= 80)  return 'badge-rate-mid';
+      return 'badge-rate-low';
+    }
+
+    function parsePct(v) {
+      if (v === null || v === undefined || v === '' || v === '-') return 0;
+      const s = String(v).trim();
+      const n = parseFloat(s.replace(/[%\s,]/g, ''));
+      if (isNaN(n)) return 0;
+      if (!s.includes('%') && Math.abs(n) <= 5) return n * 100;
+      return n;
+    }
+
+    function normalizeDate(v) {
+      if (!v) return '';
+      if (typeof v === 'number') {
+        const d = XLSX.SSF.parse_date_code(v);
+        if (d) return `${d.y}-${String(d.m).padStart(2,'0')}-${String(d.d).padStart(2,'0')}`;
+      }
+      const s = String(v).trim();
+      const m = s.match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+      if (m) return `${m[1]}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}`;
+      return '';
+    }
+
+    function getMaxDate() {
+      let max = '';
+      rawData.forEach(r => { if (r.uploadDate && r.uploadDate > max) max = r.uploadDate; });
+      return max || '2026-12-27';
+    }
+
+    function shiftDate(dateStr, days) {
+      const d = new Date(dateStr + 'T00:00:00');
+      d.setDate(d.getDate() + days);
+      return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    // ================= 5. 下拉选项刷新 =================
+    function populateFilters() {
+      const dramas = [...new Set(rawData.map(r => r.drama).filter(Boolean))].sort();
+      const langs = [...new Set(rawData.map(r => r.srtLang).filter(Boolean))].sort();
+      const types = [...new Set(rawData.map(r => r.videoType).filter(Boolean))].sort();
+      const versions = ['配音', '字幕'];
+      const tiers = [...new Set(rawData.map(r => r.tier).filter(Boolean))].sort((a, b) => getTierWeight(b) - getTierWeight(a));
+
+      const dramaOpts = dramas.map(d => ({ value: d, label: d }));
+      const langOpts = langs.map(l => ({ value: l, label: l }));
+      const typeOpts = types.map(t => ({ value: t, label: t }));
+      const verOpts = versions.map(v => ({ value: v, label: v }));
+      const tierOpts = tiers.map(t => ({ value: t, label: t }));
+
+      if (!msInstances['ms-mat-drama']) {
+        createMultiSelect('ms-mat-drama', '全部剧目', dramaOpts, () => { matPage = 1; renderMaterials(); });
+        createMultiSelect('ms-mat-lang', '全部语种', langOpts, () => { matPage = 1; renderMaterials(); });
+        createMultiSelect('ms-mat-ver', '配音/字幕', verOpts, () => { matPage = 1; renderMaterials(); });
+        createMultiSelect('ms-mat-type', '全部视频类型', typeOpts, () => { matPage = 1; renderMaterials(); });
+        createMultiSelect('ms-mat-tier', '全部花费档位', tierOpts, () => { matPage = 1; renderMaterials(); });
+
+        createMultiSelect('ms-lc-lang', '全部语种', langOpts, () => renderLifecycle());
+        createMultiSelect('ms-lc-ver', '配音/字幕', verOpts, () => renderLifecycle());
+
+        createMultiSelect('ms-new-drama', '全部剧目', dramaOpts, () => { newPage = 1; renderNewAnalysis(); });
+        createMultiSelect('ms-new-lang', '全部语种', langOpts, () => { newPage = 1; renderNewAnalysis(); });
+        createMultiSelect('ms-new-ver', '配音/字幕', verOpts, () => { newPage = 1; renderNewAnalysis(); });
+        createMultiSelect('ms-new-type', '全部视频类型', typeOpts, () => { newPage = 1; renderNewAnalysis(); });
+        createMultiSelect('ms-new-tier', '全部花费档位', tierOpts, () => { newPage = 1; renderNewAnalysis(); });
+      } else {
+        msInstances['ms-mat-drama'].setOptions(dramaOpts);
+        msInstances['ms-mat-lang'].setOptions(langOpts);
+        msInstances['ms-mat-type'].setOptions(typeOpts);
+        msInstances['ms-mat-tier'].setOptions(tierOpts);
+        msInstances['ms-lc-lang'].setOptions(langOpts);
+        msInstances['ms-new-drama'].setOptions(dramaOpts);
+        msInstances['ms-new-lang'].setOptions(langOpts);
+        msInstances['ms-new-type'].setOptions(typeOpts);
+        msInstances['ms-new-tier'].setOptions(tierOpts);
+      }
+
+      const maxD = getMaxDate();
+      if (!document.getElementById('new-date-end').value) {
+        document.getElementById('new-date-end').value = maxD;
+        document.getElementById('new-date-start').value = shiftDate(maxD, -6);
+      }
+    }
+
+    // ================= 6. 渲染模块 1：语种 × 素材明细 =================
+    let currentMatPageNames = [];
+    function renderMaterials() {
+      const ds = document.getElementById('mat-date-start').value;
+      const de = document.getElementById('mat-date-end').value;
+      const dramasSel = msInstances['ms-mat-drama'] ? msInstances['ms-mat-drama'].getSelected() : new Set();
+      const langsSel = msInstances['ms-mat-lang'] ? msInstances['ms-mat-lang'].getSelected() : new Set();
+      const versSel = msInstances['ms-mat-ver'] ? msInstances['ms-mat-ver'].getSelected() : new Set();
+      const typesSel = msInstances['ms-mat-type'] ? msInstances['ms-mat-type'].getSelected() : new Set();
+      const tiersSel = msInstances['ms-mat-tier'] ? msInstances['ms-mat-tier'].getSelected() : new Set();
+      const rMin = document.getElementById('mat-rate-min').value;
+      const rMax = document.getElementById('mat-rate-max').value;
+      const q = document.getElementById('mat-search').value.trim().toLowerCase();
+
+      const filtered = rawData.filter(r => {
+        if (ds && r.uploadDate < ds) return false;
+        if (de && r.uploadDate > de) return false;
+        if (dramasSel.size > 0 && !dramasSel.has(r.drama)) return false;
+        if (langsSel.size > 0 && !langsSel.has(r.srtLang)) return false;
+        if (versSel.size > 0 && !versSel.has(r.version)) return false;
+        if (typesSel.size > 0 && !typesSel.has(r.videoType)) return false;
+        if (tiersSel.size > 0 && !tiersSel.has(r.tier)) return false;
+        if (rMin !== '' && r.targetRate < Number(rMin)) return false;
+        if (rMax !== '' && r.targetRate > Number(rMax)) return false;
+        if (q) {
+          const hay = `${r.drama} ${r.name} ${r.id} ${r.srtLang}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      }).sort((a, b) => (getTierWeight(b.tier) - getTierWeight(a.tier)) || (b.targetRate - a.targetRate));
+
+      document.getElementById('mat-count-info').textContent = `筛选结果：共 ${filtered.length.toLocaleString()} 条素材（按花费档位、达标率降序）`;
+      const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+      if (matPage > totalPages) matPage = totalPages;
+      const slice = filtered.slice((matPage - 1) * PAGE_SIZE, matPage * PAGE_SIZE);
+      currentMatPageNames = slice.map(r => r.name);
+
+      document.getElementById('mat-page-info').textContent = `第 ${matPage} / ${totalPages} 页（每页 ${PAGE_SIZE} 条）`;
+      document.getElementById('mat-prev-page').disabled = matPage <= 1;
+      document.getElementById('mat-next-page').disabled = matPage >= totalPages;
+
+      const tbody = document.getElementById('mat-tbody');
+      if (!slice.length) {
+        tbody.innerHTML = `<tr><td colspan="10" class="px-4 py-12 text-center text-gray-400">暂无符合筛选条件的素材</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = slice.map(r => {
+        const verCls = r.version === '配音' ? 'bg-amber-50 text-amber-800 border-amber-200' : 'bg-slate-100 text-slate-700 border-slate-200';
+        return `
+          <tr class="hover:bg-gray-50/80 transition-colors">
+            <td class="px-4 py-2.5 truncate font-medium text-gray-900" title="${escapeHtml(r.drama)}">${escapeHtml(r.drama)}</td>
+            <td class="px-3 py-2.5"><span class="px-2 py-0.5 rounded bg-gray-100 text-gray-700 text-xs">${escapeHtml(r.srtLang)}</span></td>
+            <td class="px-3 py-2.5"><span class="px-2 py-0.5 rounded border text-xs ${verCls}">${escapeHtml(r.version)}</span></td>
+            <td class="px-3 py-2.5 text-xs text-gray-500 tabular-nums">${escapeHtml(r.id)}</td>
+            <td class="px-4 py-2.5 truncate text-xs text-emerald-700 hover:underline cursor-pointer" data-copy="${escapeHtml(r.name)}" title="点击复制：${escapeHtml(r.name)}">${escapeHtml(r.name)}</td>
+            <td class="px-3 py-2.5 text-xs text-gray-500 tabular-nums whitespace-nowrap">${escapeHtml(r.uploadDate)}</td>
+            <td class="px-3 py-2.5"><span class="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 text-xs whitespace-nowrap">${escapeHtml(r.videoType)}</span></td>
+            <td class="px-4 py-2.5 text-right tabular-nums">${renderTierBadge(r.tier)}</td>
+            <td class="px-4 py-2.5 text-right tabular-nums"><span class="px-2 py-0.5 rounded font-semibold text-xs ${rateBadgeClass(r.targetRate)}">${r.targetRate.toFixed(2)}%</span></td>
+            <td class="px-4 py-2.5 text-right tabular-nums text-xs text-gray-700">${r.payRate.toFixed(2)}%</td>
+          </tr>`;
+      }).join('');
+    }
+
+    // ================= 7. 渲染模块 2：剧集生命周期 =================
+    function renderLifecycle() {
+      const q = document.getElementById('lc-search').value.trim().toLowerCase();
+      const langsSel = msInstances['ms-lc-lang'] ? msInstances['ms-lc-lang'].getSelected() : new Set();
+      const versSel = msInstances['ms-lc-ver'] ? msInstances['ms-lc-ver'].getSelected() : new Set();
+
+      const dramaMap = new Map();
+      rawData.forEach(r => {
+        if (langsSel.size > 0 && !langsSel.has(r.srtLang)) return;
+        if (versSel.size > 0 && !versSel.has(r.version)) return;
+        if (q && !r.drama.toLowerCase().includes(q)) return;
+
+        if (!dramaMap.has(r.drama)) {
+          dramaMap.set(r.drama, { drama: r.drama, count: 0, maxTierW: 0, maxTier: '<$50', rateSum: 0, paySum: 0, langs: new Map() });
+        }
+        const d = dramaMap.get(r.drama);
+        const tw = getTierWeight(r.tier);
+        d.count++;
+        d.rateSum += r.targetRate;
+        d.paySum += r.payRate;
+        if (tw > d.maxTierW) { d.maxTierW = tw; d.maxTier = r.tier; }
+
+        const lKey = `${r.srtLang}||${r.version}`;
+        if (!d.langs.has(lKey)) {
+          d.langs.set(lKey, { srtLang: r.srtLang, version: r.version, count: 0, maxTierW: 0, maxTier: '<$50', rateSum: 0, paySum: 0 });
+        }
+        const lObj = d.langs.get(lKey);
+        lObj.count++;
+        lObj.rateSum += r.targetRate;
+        lObj.paySum += r.payRate;
+        if (tw > lObj.maxTierW) { lObj.maxTierW = tw; lObj.maxTier = r.tier; }
+      });
+
+      const list = [...dramaMap.values()].sort((a, b) => (b.maxTierW - a.maxTierW) || (b.count - a.count));
+      document.getElementById('lc-summary').textContent = `共汇总 ${list.length} 部剧集（脱敏数据按最高花费档位、素材数排序）`;
+
+      const tbody = document.getElementById('lc-tbody');
+      if (!list.length) {
+        tbody.innerHTML = `<tr><td colspan="6" class="px-4 py-12 text-center text-gray-400">暂无符合筛选条件的剧集</td></tr>`;
+        return;
+      }
+
+      const rows = [];
+      list.forEach(d => {
+        const isOpen = expandedDramas.has(d.drama);
+        const avgRate = d.count > 0 ? d.rateSum / d.count : 0;
+        const avgPay = d.count > 0 ? d.paySum / d.count : 0;
+        const langCount = new Set([...d.langs.values()].map(x => x.srtLang)).size;
+
+        rows.push(`
+          <tr class="bg-white hover:bg-gray-50 cursor-pointer border-t border-gray-200" data-toggle-drama="${escapeHtml(d.drama)}">
+            <td class="px-4 py-3 font-bold text-gray-900">
+              <span class="inline-block w-4 text-gray-400 mr-1">${isOpen ? '▾' : '▸'}</span>
+              ${escapeHtml(d.drama)}
+              <span class="ml-2 px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 text-[11px] font-medium">${langCount} 个语种</span>
+            </td>
+            <td class="px-4 py-3 text-right font-bold tabular-nums text-gray-800">${d.count.toLocaleString()}</td>
+            <td class="px-4 py-3 text-right tabular-nums">${renderTierBadge(d.maxTier)}</td>
+            <td class="px-4 py-3 text-right tabular-nums"><span class="px-2 py-0.5 rounded font-semibold text-xs ${rateBadgeClass(avgRate)}">${avgRate.toFixed(2)}%</span></td>
+            <td class="px-4 py-3 text-right font-semibold tabular-nums text-gray-800">100.00%</td>
+            <td class="px-4 py-3 text-right font-semibold tabular-nums text-gray-800">${avgPay.toFixed(2)}%</td>
+          </tr>
+        `);
+
+        if (isOpen) {
+          const langArr = [...d.langs.values()].sort((a, b) => (b.maxTierW - a.maxTierW) || (b.count - a.count));
+          langArr.forEach(l => {
+            const lRate = l.count > 0 ? l.rateSum / l.count : 0;
+            const lPay = l.count > 0 ? l.paySum / l.count : 0;
+            const share = d.count > 0 ? (l.count / d.count) * 100 : 0;
+            const verCls = l.version === '配音' ? 'bg-amber-50 text-amber-800 border-amber-200' : 'bg-slate-100 text-slate-700 border-slate-200';
+            rows.push(`
+              <tr class="bg-gray-50/60 hover:bg-gray-100/70">
+                <td class="pl-11 pr-4 py-2.5 text-sm text-gray-800">
+                  <span class="font-medium">${escapeHtml(l.srtLang)}</span>
+                  <span class="ml-1.5 px-1.5 py-0.5 rounded border text-[11px] ${verCls}">${escapeHtml(l.version)}</span>
+                </td>
+                <td class="px-4 py-2.5 text-right tabular-nums text-gray-700">${l.count.toLocaleString()}</td>
+                <td class="px-4 py-2.5 text-right tabular-nums">${renderTierBadge(l.maxTier)}</td>
+                <td class="px-4 py-2.5 text-right tabular-nums"><span class="px-2 py-0.5 rounded font-semibold text-xs ${rateBadgeClass(lRate)}">${lRate.toFixed(2)}%</span></td>
+                <td class="px-4 py-2.5 text-right tabular-nums text-gray-600">${share.toFixed(2)}%</td>
+                <td class="px-4 py-2.5 text-right tabular-nums text-gray-600">${lPay.toFixed(2)}%</td>
+              </tr>
+            `);
+          });
+        }
+      });
+
+      tbody.innerHTML = rows.join('');
+    }
+
+    // ================= 8. 渲染模块 3：新素材与类型成效 =================
+    let currentNewPageNames = [];
+    function renderNewAnalysis() {
+      const ds = document.getElementById('new-date-start').value;
+      const de = document.getElementById('new-date-end').value;
+      const rMin = document.getElementById('new-rate-min').value;
+      const rMax = document.getElementById('new-rate-max').value;
+      const dramasSel = msInstances['ms-new-drama'] ? msInstances['ms-new-drama'].getSelected() : new Set();
+      const langsSel = msInstances['ms-new-lang'] ? msInstances['ms-new-lang'].getSelected() : new Set();
+      const versSel = msInstances['ms-new-ver'] ? msInstances['ms-new-ver'].getSelected() : new Set();
+      const typesSel = msInstances['ms-new-type'] ? msInstances['ms-new-type'].getSelected() : new Set();
+      const tiersSel = msInstances['ms-new-tier'] ? msInstances['ms-new-tier'].getSelected() : new Set();
+
+      const filtered = rawData.filter(r => {
+        if (ds && r.uploadDate < ds) return false;
+        if (de && r.uploadDate > de) return false;
+        if (rMin !== '' && r.targetRate < Number(rMin)) return false;
+        if (rMax !== '' && r.targetRate > Number(rMax)) return false;
+        if (dramasSel.size > 0 && !dramasSel.has(r.drama)) return false;
+        if (langsSel.size > 0 && !langsSel.has(r.srtLang)) return false;
+        if (versSel.size > 0 && !versSel.has(r.version)) return false;
+        if (typesSel.size > 0 && !typesSel.has(r.videoType)) return false;
+        if (tiersSel.size > 0 && !tiersSel.has(r.tier)) return false;
+        return true;
+      }).sort((a, b) => (b.targetRate - a.targetRate) || (getTierWeight(b.tier) - getTierWeight(a.tier)));
+
+      let hotCount = 0, rateSum = 0, paySum = 0;
+      filtered.forEach(r => {
+        if (getTierWeight(r.tier) >= 4) hotCount++;
+        rateSum += r.targetRate;
+        paySum += r.payRate;
+      });
+      const avgRate = filtered.length > 0 ? rateSum / filtered.length : 0;
+      const avgPay = filtered.length > 0 ? paySum / filtered.length : 0;
+
+      document.getElementById('kpi-count').textContent = filtered.length.toLocaleString();
+      document.getElementById('kpi-hot').textContent = hotCount.toLocaleString();
+      document.getElementById('kpi-rate').textContent = `${avgRate.toFixed(2)}%`;
+      document.getElementById('kpi-pay').textContent = `${avgPay.toFixed(2)}%`;
+
+      const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+      if (newPage > totalPages) newPage = totalPages;
+      const slice = filtered.slice((newPage - 1) * PAGE_SIZE, newPage * PAGE_SIZE);
+      currentNewPageNames = slice.map(r => r.name);
+
+      document.getElementById('new-page-info').textContent = `第 ${newPage} / ${totalPages} 页（每页 ${PAGE_SIZE} 条）`;
+      document.getElementById('new-prev-page').disabled = newPage <= 1;
+      document.getElementById('new-next-page').disabled = newPage >= totalPages;
+
+      const tbody = document.getElementById('new-tbody');
+      if (!slice.length) {
+        tbody.innerHTML = `<tr><td colspan="10" class="px-4 py-12 text-center text-gray-400">暂无符合筛选条件的新素材</td></tr>`;
+        return;
+      }
+
+      const maxDate = getMaxDate();
+      const recent7Start = shiftDate(maxDate, -6);
+
+      tbody.innerHTML = slice.map(r => {
+        const verCls = r.version === '配音' ? 'bg-amber-50 text-amber-800 border-amber-200' : 'bg-slate-100 text-slate-700 border-slate-200';
+        const isNew = Boolean(r.uploadDate && r.uploadDate >= recent7Start && r.uploadDate <= maxDate);
+        const badgeHtml = isNew
+          ? '<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">NEW</span>'
+          : '<span class="text-xs text-gray-300">-</span>';
+        return `
+          <tr class="hover:bg-gray-50/80 transition-colors">
+            <td class="px-3 py-2.5">${badgeHtml}</td>
+            <td class="px-4 py-2.5 truncate font-medium text-gray-900" title="${escapeHtml(r.drama)}">${escapeHtml(r.drama)}</td>
+            <td class="px-3 py-2.5"><span class="px-2 py-0.5 rounded bg-gray-100 text-gray-700 text-xs">${escapeHtml(r.srtLang)}</span></td>
+            <td class="px-3 py-2.5"><span class="px-2 py-0.5 rounded border text-xs ${verCls}">${escapeHtml(r.version)}</span></td>
+            <td class="px-4 py-2.5 truncate text-xs text-emerald-700 hover:underline cursor-pointer" data-copy="${escapeHtml(r.name)}" title="点击复制：${escapeHtml(r.name)}">${escapeHtml(r.name)}</td>
+            <td class="px-3 py-2.5 text-xs text-gray-500 tabular-nums whitespace-nowrap">${escapeHtml(r.uploadDate)}</td>
+            <td class="px-3 py-2.5"><span class="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 text-xs whitespace-nowrap">${escapeHtml(r.videoType)}</span></td>
+            <td class="px-4 py-2.5 text-right tabular-nums">${renderTierBadge(r.tier)}</td>
+            <td class="px-4 py-2.5 text-right tabular-nums"><span class="px-2 py-0.5 rounded font-semibold text-xs ${rateBadgeClass(r.targetRate)}">${r.targetRate.toFixed(2)}%</span></td>
+            <td class="px-4 py-2.5 text-right tabular-nums text-xs text-gray-700">${r.payRate.toFixed(2)}%</td>
+          </tr>`;
+      }).join('');
+    }
+
+    function renderAll() {
+      populateFilters();
+      renderMaterials();
+      renderLifecycle();
+      renderNewAnalysis();
+    }
+
+    // ================= 9. 文件极速解析（适配已脱敏底表） =================
+    function handleFileUpload(file) {
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function (e) {
+        try {
+          const wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array' });
+          const sheetName = wb.SheetNames[0];
+          const ws = wb.Sheets[sheetName];
+          const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+          if (!aoa.length) {
+            showToast('表格为空，请检查文件内容');
+            return;
+          }
+
+          const headers = aoa[0].map(h => String(h).trim());
+          const findCol = (aliases) => headers.findIndex(h => aliases.some(a => h === a || h.includes(a)));
+
+          const colMap = {
+            drama: findCol(['剧目', '剧目名称']),
+            srtLang: findCol(['语种', 'srt语种', 'SRT语种']),
+            version: findCol(['版本', '配音']),
+            id: findCol(['素材ID', 'ID']),
+            name: findCol(['素材名称', '素材命名']),
+            uploadDate: findCol(['上传日期', '创建日期', '日期']),
+            videoType: findCol(['视频类型', '素材类型']),
+            tier: findCol(['花费档位', '花费']),
+            targetRate: findCol(['达标率(%)', 'D0达标率', '达标率']),
+            payRate: findCol(['付费率(%)', '首日付费转化率', '付费率'])
+          };
+
+          const colLabels = {
+            drama: '剧目', srtLang: '语种', version: '版本', id: '素材ID',
+            name: '素材名称', uploadDate: '上传日期', videoType: '视频类型',
+            tier: '花费档位', targetRate: '达标率(%)', payRate: '付费率(%)'
+          };
+
+          const matched = [], missing = [];
+          Object.keys(colLabels).forEach(k => {
+            if (colMap[k] >= 0) matched.push(colLabels[k]);
+            else missing.push(colLabels[k]);
+          });
+
+          const parsed = [];
+          unrecRows = [];
+
+          for (let i = 1; i < aoa.length; i++) {
+            const row = aoa[i];
+            if (!row || row.length === 0) continue;
+            const drama = colMap.drama >= 0 ? String(row[colMap.drama] || '').trim() : '';
+            const name = colMap.name >= 0 ? String(row[colMap.name] || '').trim() : '';
+            if (!drama && !name) continue;
+
+            const srtLang = colMap.srtLang >= 0 ? String(row[colMap.srtLang] || '').trim() : '';
+            const uploadDate = colMap.uploadDate >= 0 ? normalizeDate(row[colMap.uploadDate]) : '';
+            const reasons = [];
+            if (!name) reasons.push('缺素材名');
+            if (!srtLang) reasons.push('缺语种');
+            if (!uploadDate) reasons.push('缺上传日期');
+            if (reasons.length) {
+              unrecRows.push({ rowNum: i + 1, drama: drama || '-', name: name || '-', srtLang: srtLang || '-', uploadDate: uploadDate || '-', reason: reasons.join(' / ') });
+            }
+
+            parsed.push({
+              id: colMap.id >= 0 ? String(row[colMap.id] || '').trim() : String(i),
+              name: name || '未命名素材',
+              drama: drama || '未命名剧目',
+              srtLang: srtLang || '未知',
+              version: colMap.version >= 0 ? (String(row[colMap.version] || '').trim() || '字幕') : '字幕',
+              videoType: colMap.videoType >= 0 ? (String(row[colMap.videoType] || '').trim() || '未分类') : '未分类',
+              uploadDate: uploadDate || '',
+              tier: colMap.tier >= 0 ? (String(row[colMap.tier] || '').trim() || '<$50') : '<$50',
+              targetRate: colMap.targetRate >= 0 ? parsePct(row[colMap.targetRate]) : 0,
+              payRate: colMap.payRate >= 0 ? parsePct(row[colMap.payRate]) : 0
+            });
+          }
+
+          rawData = parsed;
+          matPage = 1;
+          newPage = 1;
+          expandedDramas.clear();
+          document.getElementById('new-date-start').value = '';
+          document.getElementById('new-date-end').value = '';
+
+          const hasIssue = missing.length > 0 || unrecRows.length > 0;
+          const badge = document.getElementById('status-badge');
+          if (!hasIssue) {
+            badge.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200';
+            badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span><span>已识别脱敏底表（${parsed.length.toLocaleString()} 行）</span>`;
+          } else {
+            badge.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-orange-50 text-orange-800 border border-orange-200';
+            badge.innerHTML = `<span class="w-2 h-2 rounded-full bg-orange-500"></span><span>已读取（存在未识别项）</span>`;
+          }
+
+          const banner = document.getElementById('rec-banner');
+          banner.classList.remove('hidden');
+          banner.className = hasIssue
+            ? 'mx-6 mt-4 rounded-xl border border-orange-200 bg-orange-50/80 text-orange-950 p-4 shadow-sm'
+            : 'mx-6 mt-4 rounded-xl border border-emerald-200 bg-emerald-50/80 text-emerald-950 p-4 shadow-sm';
+          document.getElementById('rec-title').textContent = hasIssue ? '已读取脱敏底表，部分字段或行存在缺失' : '已成功识别全部脱敏字段（无真实金额）';
+          document.getElementById('rec-meta').textContent = `工作表：${sheetName} · 有效记录：${parsed.length.toLocaleString()} 行`;
+          document.getElementById('rec-matched-tags').innerHTML = matched.map(m => `<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-medium">${m}</span>`).join('');
+
+          const missWrap = document.getElementById('rec-missing-wrap');
+          if (missing.length) {
+            missWrap.classList.remove('hidden');
+            missWrap.classList.add('flex');
+            document.getElementById('rec-missing-tags').innerHTML = missing.map(m => `<span class="px-2 py-0.5 rounded bg-red-100 text-red-700 font-medium">${m}</span>`).join('');
+          } else {
+            missWrap.classList.add('hidden');
+          }
+
+          const unrecBtn = document.getElementById('open-unrec-btn');
+          if (unrecRows.length) {
+            unrecBtn.classList.remove('hidden');
+            document.getElementById('unrec-count').textContent = unrecRows.length.toLocaleString();
+          } else {
+            unrecBtn.classList.add('hidden');
+          }
+
+          document.getElementById('data-summary').textContent = `已加载脱敏底表：${file.name} · 共 ${parsed.length.toLocaleString()} 条记录`;
+          renderAll();
+          showToast(`成功读取 ${parsed.length.toLocaleString()} 条脱敏数据`);
+        } catch (err) {
+          console.error(err);
+          showToast('文件解析失败，请确认是有效的 Excel / CSV 文件');
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    // ================= 10. 事件绑定 =================
+    const tabTitles = {
+      materials: '语种 × 素材明细',
+      lifecycle: '剧集生命周期',
+      'new-analysis': '新素材与类型成效'
+    };
+    document.querySelectorAll('.nav-item').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.tab;
+        document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById('page-title').textContent = tabTitles[target] || '海外短剧工作台';
+        ['materials', 'lifecycle', 'new-analysis'].forEach(t => {
+          document.getElementById('tab-' + t).classList.toggle('hidden', t !== target);
+        });
+      });
+    });
+
+    document.getElementById('upload-btn').addEventListener('click', () => document.getElementById('file-input').click());
+    document.getElementById('file-input').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (file) handleFileUpload(file);
+      e.target.value = '';
+    });
+
+    document.getElementById('close-rec-banner').addEventListener('click', () => document.getElementById('rec-banner').classList.add('hidden'));
+    document.getElementById('open-unrec-btn').addEventListener('click', () => {
+      document.getElementById('unrec-tbody').innerHTML = unrecRows.slice(0, 200).map(u => `
+        <tr class="hover:bg-gray-50">
+          <td class="px-4 py-2 tabular-nums text-gray-500">第 ${u.rowNum} 行</td>
+          <td class="px-4 py-2 max-w-[160px] truncate">${escapeHtml(u.drama)}</td>
+          <td class="px-4 py-2 max-w-[220px] truncate">${escapeHtml(u.name)}</td>
+          <td class="px-4 py-2">${escapeHtml(u.srtLang)}</td>
+          <td class="px-4 py-2">${escapeHtml(u.uploadDate)}</td>
+          <td class="px-4 py-2 text-red-600 font-medium">${escapeHtml(u.reason)}</td>
+        </tr>`).join('');
+      document.getElementById('unrec-modal').classList.remove('hidden');
+    });
+    document.getElementById('close-unrec-modal').addEventListener('click', () => document.getElementById('unrec-modal').classList.add('hidden'));
+
+    // 模块 1 筛选与分页
+    ['mat-date-start', 'mat-date-end', 'mat-rate-min', 'mat-rate-max', 'mat-search'].forEach(id => {
+      document.getElementById(id).addEventListener('input', () => { matPage = 1; renderMaterials(); });
+    });
+    document.getElementById('mat-reset').addEventListener('click', () => {
+      ['mat-date-start', 'mat-date-end', 'mat-rate-min', 'mat-rate-max', 'mat-search'].forEach(id => document.getElementById(id).value = '');
+      ['ms-mat-drama', 'ms-mat-lang', 'ms-mat-ver', 'ms-mat-type', 'ms-mat-tier'].forEach(id => msInstances[id] && msInstances[id].clear());
+      matPage = 1;
+      renderMaterials();
+    });
+    document.getElementById('mat-prev-page').addEventListener('click', () => { if (matPage > 1) { matPage--; renderMaterials(); } });
+    document.getElementById('mat-next-page').addEventListener('click', () => { matPage++; renderMaterials(); });
+    document.getElementById('copy-mat-names').addEventListener('click', () => copyText(currentMatPageNames.join('\n')));
+
+    // 模块 2 筛选与展开
+    document.getElementById('lc-search').addEventListener('input', renderLifecycle);
+    document.getElementById('lc-expand-all').addEventListener('click', () => {
+      rawData.forEach(r => expandedDramas.add(r.drama));
+      renderLifecycle();
+    });
+    document.getElementById('lc-collapse-all').addEventListener('click', () => {
+      expandedDramas.clear();
+      renderLifecycle();
+    });
+    document.getElementById('lc-tbody').addEventListener('click', (e) => {
+      const tr = e.target.closest('tr[data-toggle-drama]');
+      if (!tr) return;
+      const d = tr.dataset.toggleDrama;
+      if (expandedDramas.has(d)) expandedDramas.delete(d);
+      else expandedDramas.add(d);
+      renderLifecycle();
+    });
+
+    // 模块 3 筛选与分页
+    ['new-date-start', 'new-date-end', 'new-rate-min', 'new-rate-max'].forEach(id => {
+      document.getElementById(id).addEventListener('input', () => { newPage = 1; renderNewAnalysis(); });
+    });
+    document.querySelectorAll('.new-quick-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.new-quick-btn').forEach(b => b.className = 'new-quick-btn px-2.5 py-1 rounded-md font-medium text-gray-600 hover:text-gray-900 cursor-pointer');
+        btn.className = 'new-quick-btn px-2.5 py-1 rounded-md font-medium bg-white shadow-sm text-emerald-700 cursor-pointer';
+        const days = Number(btn.dataset.days);
+        const maxD = getMaxDate();
+        if (days === 0) {
+          document.getElementById('new-date-start').value = '';
+          document.getElementById('new-date-end').value = '';
+        } else {
+          document.getElementById('new-date-end').value = maxD;
+          document.getElementById('new-date-start').value = shiftDate(maxD, -(days - 1));
+        }
+        newPage = 1;
+        renderNewAnalysis();
+      });
+    });
+    document.getElementById('new-prev-page').addEventListener('click', () => { if (newPage > 1) { newPage--; renderNewAnalysis(); } });
+    document.getElementById('new-next-page').addEventListener('click', () => { newPage++; renderNewAnalysis(); });
+    document.getElementById('copy-new-names').addEventListener('click', () => copyText(currentNewPageNames.join('\n')));
+
+    // 点击单元格复制素材名
+    document.addEventListener('click', (e) => {
+      const td = e.target.closest('td[data-copy]');
+      if (td) copyText(td.dataset.copy);
+    });
+
+    // ================= 11. 表格列宽可手动拖拽调整 =================
+    function initResizableTables() {
+      document.querySelectorAll('.resizable-table').forEach(table => {
+        const ths = table.querySelectorAll('thead th');
+        ths.forEach((th) => {
+          if (th.querySelector('.col-resizer')) return;
+          const resizer = document.createElement('div');
+          resizer.className = 'col-resizer';
+          th.appendChild(resizer);
+
+          let startX = 0;
+          let startWidth = 0;
+          let startTableWidth = 0;
+
+          resizer.addEventListener('mousedown', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            startX = e.pageX;
+            startWidth = th.getBoundingClientRect().width;
+            startTableWidth = table.getBoundingClientRect().width;
+            resizer.classList.add('resizing');
+            document.body.style.cursor = 'col-resize';
+
+            function onMouseMove(ev) {
+              const delta = ev.pageX - startX;
+              const newWidth = Math.max(55, startWidth + delta);
+              th.style.width = newWidth + 'px';
+              table.style.width = Math.max(startTableWidth + delta, 600) + 'px';
+            }
+
+            function onMouseUp() {
+              resizer.classList.remove('resizing');
+              document.body.style.cursor = '';
+              document.removeEventListener('mousemove', onMouseMove);
+              document.removeEventListener('mouseup', onMouseUp);
+            }
+
+            document.addEventListener('mousemove', onMouseMove);
+            document.addEventListener('mouseup', onMouseUp);
+          });
+        });
+      });
+    }
+
+    window.onload = function () {
+      renderAll();
+      initResizableTables();
+    };
+  </script>
+</body>
+</html>
